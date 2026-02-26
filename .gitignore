@@ -22,12 +22,6 @@ data/db/*
 !data/raw/.gitkeep
 !data/processed/.gitkeep
 !data/db/.gitkeep
-# Interview transcripts are intentional workspace data — track them
-!data/raw/interviews/
-data/raw/interviews/**
-!data/raw/interviews/.gitkeep
-!data/raw/interviews/*.md
-!data/raw/interviews/*.txt
 
 # IDE
 .idea/

@@ -151,10 +151,10 @@ class InterviewImporter(BaseImporter):
 
     def __init__(self, interviews_dir: Path | str | None = None) -> None:
         if interviews_dir is None:
-            # Default: relative to the repo root
+            # Default: look in custdev/transcripts/ at the repo root
             here = Path(__file__).resolve()
             repo_root = here.parents[3]  # src/second_brain/importers/interview.py → repo root
-            interviews_dir = repo_root / "data" / "raw" / "interviews"
+            interviews_dir = repo_root / "custdev" / "transcripts"
         self.interviews_dir = Path(interviews_dir)
 
     @property

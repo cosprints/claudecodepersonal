@@ -1,98 +1,85 @@
-# Second Brain
+# Second Brain — Data Workspace
 
-Unified communications intelligence — connect your WhatsApp, Telegram, and Zoom into one searchable, queryable knowledge base.
+Unified workspace for communications intelligence and customer research.
 
-## What it does
+## Workspace Structure
 
-- **Imports** messages from WhatsApp (Business Cloud API), Telegram (MTProto via Telethon), and Zoom (meeting transcripts via OAuth)
-- **Stores** everything in SQLite (metadata) + ChromaDB (vector embeddings for semantic search)
-- **Answers questions** about your communications using Claude or GPT-4o via RAG
-- **Analyzes your tone** of voice and communication patterns
-- **Extracts ideas**, decisions, and action items from conversations
+```
+.
+├── custdev/                        # Customer development research
+│   ├── transcripts/                #   Interview transcripts (.md/.txt)
+│   │   └── example_interview.md    #   Example — Sarah K. onboarding interview
+│   ├── templates/                  #   Interview scripts and guides
+│   │   ├── interview_template.md   #   Blank template for new interviews
+│   │   └── interview_guide.md      #   Question framework and tips
+│   └── outcomes/                   #   Analysis results and insights
+│
+├── data/                           # App data (auto-generated, gitignored)
+│   ├── raw/                        #   Raw imported messages
+│   ├── processed/                  #   Processed data
+│   └── db/                         #   SQLite + ChromaDB storage
+│
+├── src/second_brain/               # Python app — CLI tools and analysis engine
+│   ├── cli.py                      #   CLI entry point (brain command)
+│   ├── config.py                   #   Environment-based configuration
+│   ├── models.py                   #   Data models (Message, Source, etc.)
+│   ├── importers/                  #   Data importers
+│   │   ├── whatsapp.py             #     WhatsApp Business Cloud API
+│   │   ├── telegram_imp.py         #     Telegram via Telethon
+│   │   ├── zoom.py                 #     Zoom meeting transcripts
+│   │   └── interview.py            #     Local interview transcript files
+│   ├── analysis/                   #   AI-powered analysis
+│   │   ├── query_engine.py         #     RAG-based Q&A
+│   │   ├── tone.py                 #     Tone analysis & idea extraction
+│   │   └── interview.py            #     Interview analysis (pain, JTBD, quotes)
+│   └── storage/                    #   Storage backends
+│       ├── database.py             #     SQLite message storage & search
+│       └── vector_store.py         #     ChromaDB semantic search index
+│
+└── tests/                          # Test suite
+```
+
+## Quick Start
+
+### Adding an interview
+
+1. Copy `custdev/templates/interview_template.md`
+2. Fill in the front-matter (customer, date, company, tags)
+3. Paste the transcript with `Speaker: text` format
+4. Save it in `custdev/transcripts/`
+
+### Analyzing interviews (CLI)
+
+```bash
+# Import all transcripts into the searchable database
+brain interview import
+
+# Or import a single file
+brain interview import custdev/transcripts/my_interview.md
+
+# Run analyses
+brain interview summary --name "Interview Title"
+brain interview pain --name "Interview Title"     # Pain points
+brain interview jtbd --name "Interview Title"     # Jobs-To-Be-Done
+brain interview quotes --name "Interview Title"   # Key customer quotes
+brain interview synthesize                         # Cross-interview patterns
+```
+
+### Communications (WhatsApp, Telegram, Zoom)
+
+```bash
+brain sync                 # Import from all sources
+brain ask "question"       # Ask about your data
+brain search "keyword"     # Full-text search
+brain tone                 # Analyze communication style
+brain ideas                # Extract ideas and action items
+```
 
 ## Setup
 
 ```bash
-# 1. Clone and install
 pip install -e ".[dev]"
-
-# 2. Configure credentials
-cp .env.example .env
-# Edit .env with your API keys (see sections below)
-
-# 3. Sync your messages
-brain sync
-
-# 4. Start asking questions
-brain ask "What did Alice say about the product launch?"
+cp .env.example .env       # Add your API keys
 ```
 
-## API Setup
-
-### WhatsApp Business Cloud API
-1. Create a Meta Business App at https://developers.facebook.com
-2. Add the WhatsApp product and generate a permanent access token
-3. Set `WHATSAPP_ACCESS_TOKEN` and `WHATSAPP_PHONE_NUMBER_ID` in `.env`
-
-### Telegram
-1. Go to https://my.telegram.org and create an application
-2. Set `TELEGRAM_BOT_TOKEN` in `.env`
-3. Optionally restrict to specific chats with `TELEGRAM_CHAT_IDS`
-
-### Zoom
-1. Create a Server-to-Server OAuth app at https://marketplace.zoom.us
-2. Add scopes: `recording:read:admin`, `meeting:read:admin`
-3. Set `ZOOM_ACCOUNT_ID`, `ZOOM_CLIENT_ID`, `ZOOM_CLIENT_SECRET` in `.env`
-
-### LLM Provider
-Set `LLM_PROVIDER` to `anthropic` or `openai`, and provide the corresponding API key.
-
-## CLI Commands
-
-| Command | Description |
-|---|---|
-| `brain sync` | Import from all configured sources |
-| `brain sync whatsapp` | Import from WhatsApp only |
-| `brain sync telegram` | Import from Telegram only |
-| `brain sync zoom` | Import from Zoom only |
-| `brain ask "question"` | Ask about your communications |
-| `brain tone` | Analyze your communication style |
-| `brain ideas` | Extract ideas, decisions, action items |
-| `brain search "keyword"` | Full-text keyword search |
-| `brain stats` | Database statistics |
-| `brain chats` | List all imported conversations |
-
-### Filtering
-
-Most commands support `--source` and `--chat` filters:
-
-```bash
-brain ask "What was decided about pricing?" --source telegram --chat "Product Team"
-brain tone --source whatsapp --limit 200
-brain ideas --chat "Weekly Standup"
-```
-
-## Project Structure
-
-```
-src/second_brain/
-  cli.py              — CLI entry point (click)
-  config.py           — Environment-based configuration
-  models.py           — Pydantic data models (Message, Source, etc.)
-  storage/
-    database.py       — SQLite message storage & search
-    vector_store.py   — ChromaDB semantic search index
-  importers/
-    whatsapp.py       — WhatsApp Business Cloud API
-    telegram_imp.py   — Telegram via Telethon
-    zoom.py           — Zoom transcripts via OAuth
-  analysis/
-    query_engine.py   — RAG-based Q&A over messages
-    tone.py           — Tone analysis & idea extraction
-```
-
-## Running Tests
-
-```bash
-pytest
-```
+See `.env.example` for configuration details (WhatsApp, Telegram, Zoom, LLM provider).
