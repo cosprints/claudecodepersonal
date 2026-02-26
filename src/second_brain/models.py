@@ -12,6 +12,7 @@ class Source(str, Enum):
     WHATSAPP = "whatsapp"
     TELEGRAM = "telegram"
     ZOOM = "zoom"
+    INTERVIEW = "interview"
 
 
 class MessageRole(str, Enum):
@@ -78,3 +79,16 @@ class AnalysisResult(BaseModel):
         default_factory=list, description="IDs of messages used for context"
     )
     confidence: float = Field(default=0.0, ge=0.0, le=1.0)
+
+
+class InterviewMetadata(BaseModel):
+    """Metadata parsed from the front-matter of an interview transcript file."""
+
+    filename: str
+    customer: str = "Unknown"
+    role: str = ""
+    company: str = ""
+    date: str = ""
+    product_area: str = ""
+    tags: list[str] = Field(default_factory=list)
+    title: str = ""

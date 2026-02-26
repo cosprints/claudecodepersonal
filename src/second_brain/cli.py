@@ -11,6 +11,14 @@ Usage:
     brain stats             — Show database statistics
     brain chats             — List all imported chats
     brain search "keyword"  — Full-text search across messages
+
+    brain interview list                    — List imported interview transcripts
+    brain interview import [FILE]           — Import one or all transcript files
+    brain interview summary [--name NAME]   — Structured interview summary
+    brain interview pain [--name NAME]      — Extract pain points
+    brain interview jtbd [--name NAME]      — Extract Jobs-To-Be-Done
+    brain interview quotes [--name NAME]    — Pull key customer quotes
+    brain interview synthesize              — Cross-interview pattern analysis
 """
 
 from __future__ import annotations
@@ -51,10 +59,10 @@ def main():
 
 
 @main.command()
-@click.argument("source", required=False, type=click.Choice(["whatsapp", "telegram", "zoom"]))
+@click.argument("source", required=False, type=click.Choice(["whatsapp", "telegram", "zoom", "interviews"]))
 @click.option("--limit", "-l", default=None, type=int, help="Max messages per source")
 def sync(source: str | None, limit: int | None):
-    """Import messages from communication platforms."""
+    """Import messages from communication platforms and interview transcripts."""
     config = load_config()
     db = _get_db()
     vs = _get_vector_store()
@@ -66,6 +74,8 @@ def sync(source: str | None, limit: int | None):
         sources_to_sync.append("telegram")
     if source is None or source == "zoom":
         sources_to_sync.append("zoom")
+    if source is None or source == "interviews":
+        sources_to_sync.append("interviews")
 
     async def _sync():
         total = 0
@@ -99,7 +109,12 @@ def sync(source: str | None, limit: int | None):
 
 
 def _create_importer(source: str, config):
-    from second_brain.importers import TelegramImporter, WhatsAppImporter, ZoomImporter
+    from second_brain.importers import (
+        InterviewImporter,
+        TelegramImporter,
+        WhatsAppImporter,
+        ZoomImporter,
+    )
 
     if source == "whatsapp":
         return WhatsAppImporter(config.whatsapp)
@@ -107,6 +122,8 @@ def _create_importer(source: str, config):
         return TelegramImporter(config.telegram)
     if source == "zoom":
         return ZoomImporter(config.zoom)
+    if source == "interviews":
+        return InterviewImporter()
     return None
 
 
@@ -115,7 +132,7 @@ def _create_importer(source: str, config):
 
 @main.command()
 @click.argument("question")
-@click.option("--source", "-s", type=click.Choice(["whatsapp", "telegram", "zoom"]), default=None)
+@click.option("--source", "-s", type=click.Choice(["whatsapp", "telegram", "zoom", "interview"]), default=None)
 @click.option("--chat", "-c", default=None, help="Filter to a specific chat/group name")
 @click.option("--context", "-n", default=20, help="Number of context messages to retrieve")
 def ask(question: str, source: str | None, chat: str | None, context: int):
@@ -147,7 +164,7 @@ def ask(question: str, source: str | None, chat: str | None, context: int):
 
 
 @main.command()
-@click.option("--source", "-s", type=click.Choice(["whatsapp", "telegram", "zoom"]), default=None)
+@click.option("--source", "-s", type=click.Choice(["whatsapp", "telegram", "zoom", "interview"]), default=None)
 @click.option("--chat", "-c", default=None, help="Filter to a specific chat/group name")
 @click.option("--limit", "-l", default=100, help="Number of messages to analyze")
 def tone(source: str | None, chat: str | None, limit: int):
@@ -171,7 +188,7 @@ def tone(source: str | None, chat: str | None, limit: int):
 
 
 @main.command()
-@click.option("--source", "-s", type=click.Choice(["whatsapp", "telegram", "zoom"]), default=None)
+@click.option("--source", "-s", type=click.Choice(["whatsapp", "telegram", "zoom", "interview"]), default=None)
 @click.option("--chat", "-c", default=None, help="Filter to a specific chat/group name")
 @click.option("--limit", "-l", default=200, help="Number of messages to analyze")
 def ideas(source: str | None, chat: str | None, limit: int):
@@ -196,7 +213,7 @@ def ideas(source: str | None, chat: str | None, limit: int):
 
 @main.command()
 @click.argument("keyword")
-@click.option("--source", "-s", type=click.Choice(["whatsapp", "telegram", "zoom"]), default=None)
+@click.option("--source", "-s", type=click.Choice(["whatsapp", "telegram", "zoom", "interview"]), default=None)
 @click.option("--chat", "-c", default=None, help="Filter to a specific chat name")
 @click.option("--sender", default=None, help="Filter by sender name")
 @click.option("--limit", "-l", default=50, help="Max results")
@@ -281,6 +298,174 @@ def chats():
         )
 
     console.print(table)
+    db.close()
+
+
+# ── Interviews ───────────────────────────────────────────────────────────────
+
+
+@main.group()
+def interview():
+    """Manage and analyze customer dev interview transcripts."""
+
+
+@interview.command("list")
+def interview_list():
+    """List all transcript files in data/raw/interviews/."""
+    from second_brain.importers.interview import InterviewImporter
+
+    importer = InterviewImporter()
+    interviews = importer.list_interviews()
+
+    if not interviews:
+        console.print(
+            "[yellow]No transcripts found.[/] "
+            "Drop .md or .txt files into [bold]data/raw/interviews/[/]"
+        )
+        return
+
+    table = Table(title=f"Interviews ({len(interviews)})")
+    table.add_column("File", style="bold")
+    table.add_column("Customer")
+    table.add_column("Company")
+    table.add_column("Role")
+    table.add_column("Date", width=12)
+    table.add_column("Tags")
+
+    for m in interviews:
+        table.add_row(
+            m.filename,
+            m.customer,
+            m.company,
+            m.role,
+            m.date,
+            ", ".join(m.tags) if m.tags else "",
+        )
+
+    console.print(table)
+
+
+@interview.command("import")
+@click.argument("file", required=False, type=click.Path(exists=False))
+def interview_import(file: str | None):
+    """Import transcript(s) into the searchable database.
+
+    FILE — path to a single .md/.txt file.  Omit to import all files in
+    data/raw/interviews/.
+    """
+    import asyncio
+    from pathlib import Path
+
+    from second_brain.importers.interview import InterviewImporter
+
+    db = _get_db()
+    vs = _get_vector_store()
+
+    if file:
+        p = Path(file)
+        if not p.exists():
+            console.print(f"[red]File not found: {file}[/]")
+            return
+        importer = InterviewImporter(interviews_dir=p.parent)
+    else:
+        importer = InterviewImporter()
+
+    async def _import():
+        messages = await importer.fetch_messages()
+        if file:
+            # Filter to just the requested file
+            stem = Path(file).name
+            messages = [m for m in messages if stem in m.id]
+        count = db.upsert_messages(messages)
+        vs.index_messages(messages)
+        console.print(f"[green]✓ {count} turns imported from {len(set(m.chat_name for m in messages))} interview(s)[/]")
+
+    asyncio.run(_import())
+    db.close()
+
+
+@interview.command("summary")
+@click.option("--name", "-n", default=None, help="Interview name (chat name) to summarize. Omit for all.")
+def interview_summary(name: str | None):
+    """Produce a structured summary of an interview."""
+    from second_brain.analysis.interview import InterviewAnalyzer
+
+    config = load_config()
+    db = _get_db()
+    analyzer = InterviewAnalyzer(config.llm, db)
+
+    with console.status("Summarizing..."):
+        result = analyzer.summarize(chat_name=name)
+
+    console.print(Panel(Markdown(result.answer), title=result.query, border_style="blue"))
+    db.close()
+
+
+@interview.command("pain")
+@click.option("--name", "-n", default=None, help="Interview name to analyze. Omit for all.")
+def interview_pain(name: str | None):
+    """Extract pain points from an interview."""
+    from second_brain.analysis.interview import InterviewAnalyzer
+
+    config = load_config()
+    db = _get_db()
+    analyzer = InterviewAnalyzer(config.llm, db)
+
+    with console.status("Extracting pain points..."):
+        result = analyzer.extract_pain_points(chat_name=name)
+
+    console.print(Panel(Markdown(result.answer), title=result.query, border_style="red"))
+    db.close()
+
+
+@interview.command("jtbd")
+@click.option("--name", "-n", default=None, help="Interview name to analyze. Omit for all.")
+def interview_jtbd(name: str | None):
+    """Extract Jobs-To-Be-Done from an interview."""
+    from second_brain.analysis.interview import InterviewAnalyzer
+
+    config = load_config()
+    db = _get_db()
+    analyzer = InterviewAnalyzer(config.llm, db)
+
+    with console.status("Extracting jobs-to-be-done..."):
+        result = analyzer.extract_jtbd(chat_name=name)
+
+    console.print(Panel(Markdown(result.answer), title=result.query, border_style="yellow"))
+    db.close()
+
+
+@interview.command("quotes")
+@click.option("--name", "-n", default=None, help="Interview name to analyze. Omit for all.")
+def interview_quotes(name: str | None):
+    """Pull the most valuable customer quotes from an interview."""
+    from second_brain.analysis.interview import InterviewAnalyzer
+
+    config = load_config()
+    db = _get_db()
+    analyzer = InterviewAnalyzer(config.llm, db)
+
+    with console.status("Extracting key quotes..."):
+        result = analyzer.extract_quotes(chat_name=name)
+
+    console.print(Panel(Markdown(result.answer), title=result.query, border_style="cyan"))
+    db.close()
+
+
+@interview.command("synthesize")
+def interview_synthesize():
+    """Find patterns and themes across ALL imported interviews."""
+    from second_brain.analysis.interview import InterviewAnalyzer
+
+    config = load_config()
+    db = _get_db()
+    analyzer = InterviewAnalyzer(config.llm, db)
+
+    with console.status("Synthesizing across interviews..."):
+        result = analyzer.synthesize()
+
+    console.print(Panel(Markdown(result.answer), title="Cross-Interview Synthesis", border_style="magenta"))
+    console.print(f"[dim]Based on {len(result.source_messages)} turns[/]")
     db.close()
 
 
